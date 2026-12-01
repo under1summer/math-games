@@ -16,7 +16,7 @@ if((req.headers.get('content-type')||'').includes('multipart/form-data')){
  await access(rpcName,'ready',k,g,token,{id:record.id});return reply({id:record.id,name:record.name,mime:type,size:record.size});
 }
 const p=await req.json();if(p.op==='cleanup'){
- const rows=await access(rpcName,'cleanup','',null,p.token);if(rows.length){const{error}=await bucket.remove(rows.map((r:{path:string})=>r.path));if(error)throw Error(error.message);await access(rpcName,'purged','',null,p.token,{ids:rows.map((r:{id:string})=>r.id)})}return reply({removed:rows.length});
+ const rows=await access(rpcName,'cleanup','',null,p.token);if(rows.length){const{error}=await bucket.remove(rows.map((r:{path:string})=>r.path));if(error)throw Error(error.message);await access(rpcName,'purged','',null,p.token,{ids:rows.map((r:{id:string})=>r.id)})}const images=await access('mg_images_cleanup','cleanup','',null,p.token);if(images.length){const{error}=await db.storage.from('task-images').remove(images.map((r:{path:string})=>r.path));if(error)throw Error(error.message);await access('mg_images_cleanup','purged','',null,p.token,{ids:images.map((r:{id:string})=>r.id)})}return reply({removed:rows.length,images:images.length});
 }
 if(p.op==='get'||p.op==='discard'){
  const row=await access(rpcName,p.op,p.kind,p.game,p.token,{id:p.id});if(p.op==='discard'){const{error}=await bucket.remove([row.path]);if(error)throw Error(error.message);return reply({ok:true})}
