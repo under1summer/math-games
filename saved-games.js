@@ -120,7 +120,7 @@ function shareControls(t){
     const enable=el('button','Создать ссылку для коллег');
     enable.onclick=()=>update('enable');body.append(enable);
    }else{
-    const link=new URL('saved-games.html',location.href);link.hash='invite='+code;
+    const link=new URL('saved-games.html?v=invites-1',location.href);link.hash='invite='+code;
     const field=el('input'),copy=el('button','Скопировать ссылку'),off=el('button','Отключить ссылку');
     field.readOnly=true;field.value=link.href;
     field.setAttribute('aria-label','Ссылка на копию сценария «'+t.title+'»');
