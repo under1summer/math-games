@@ -99,8 +99,91 @@ async function launchRoster(t,values,uid,minutes){
  store.save({...run,pending:false});
  return {id:run.game_id,kind:t.game_kind,hostToken:run.host_token,template_id:t.id};
 }
-function list(parent){const status=el('p'),auth=el('div'),items=el('div'),recent=el('details');status.setAttribute('role','status');recent.append(el('summary','Недавние запуски · ссылки ведущего'));parent.append(auth,status,items,recent);let generation=0,pending={};try{pending=JSON.parse(localStorage.getItem('mg-pending-launch')||'{}')}catch(e){}const setPending=()=>{try{localStorage.setItem('mg-pending-launch',JSON.stringify(pending))}catch(e){}};
-async function reload(){const current=++generation;items.replaceChildren();recent.replaceChildren(el('summary','Недавние запуски · ссылки ведущего'));const session=await BankAuth.session();if(!session){status.textContent='Войдите, чтобы открыть личные сценарии.';return}status.textContent='Загружаем сценарии…';const data=await rpc('list');if(current!==generation)return;status.textContent=data.length?'Выберите сценарий для подготовки или нового запуска.':'Пока нет сценариев. В интерфейсе ведущего сохраните игру кнопкой «Сохранить игру как сценарий».';for(const t of data){const card=el('article'),s=t.settings,progress=t.task_status;card.append(el('h2',t.title),el('p',names[t.game_kind]+' · '+t.task_count+' позиций'+(s.names?' · '+s.names.length+' команд':'')+(s.minutes?' · '+s.minutes+' минут':'')+(s.rounds?' · '+s.rounds+' обойм, интервал '+s.interval+' мин':'')+(s.themes?' · поле '+s.themes+' × '+s.tasks:'')),el('p',progress?summary(progress):'Откройте просмотр, чтобы проверить заполненность задач.'));const incomplete=progress&&progress.ready<progress.total;if(incomplete)card.append(el('p','Черновик: есть пустые условия или отсутствуют ключи проверки. Заполните задачи перед стартом.'));card.append(el('p',s.online?'Ответы онлайн':'Ответы на бумаге'));const view=el('button','Посмотреть задачи');view.onclick=async()=>{view.disabled=true;try{await preview(t.id)}catch(e){status.textContent=e.message}finally{view.disabled=false}};const uid=session.user.id,waiting=localRuns(uid).data.find(x=>x.pending&&x.template_id===t.id),resuming=waiting||pending[t.id],readMinutes=resuming?null:duration(card,t),readNames=resuming?null:roster(card,t);
+// Only invitation codes go in the URL fragment. No teacher credentials or tasks in the URL.
+const invitation=(op,ref)=>BankAuth.rpc('mg_invite',{op,ref},true);
+function shareControls(t){
+ const details=el('details'),body=el('div'),msg=el('p');
+ details.className='mg-share';
+ details.append(el('summary','Поделиться сценарием'),body,msg);
+ msg.setAttribute('role','status');
+ const notice='Любой, кто войдёт по ссылке, сможет скопировать задачи, правильные ответы и настройки. Отправляйте ссылку только коллегам. Названия команд, результаты и ссылки ведущего не передаются.';
+ let revision=0;
+ async function update(op){
+  const n=++revision;
+  body.replaceChildren();msg.textContent='Проверяем ссылку…';
+  try{
+   const {code}=await invitation(op,t.id);
+   if(n!==revision)return;
+   msg.textContent=op==='disable'?'Ссылка отключена. Полученные ранее копии остаются у коллег.':'';
+   body.append(el('p',notice));
+   if(!code){
+    const enable=el('button','Создать ссылку для коллег');
+    enable.onclick=()=>update('enable');body.append(enable);
+   }else{
+    const link=new URL('saved-games.html',location.href);link.hash='invite='+code;
+    const field=el('input'),copy=el('button','Скопировать ссылку'),off=el('button','Отключить ссылку');
+    field.readOnly=true;field.value=link.href;
+    field.setAttribute('aria-label','Ссылка на копию сценария «'+t.title+'»');
+    field.onclick=()=>field.select();
+    copy.onclick=async()=>{
+     try{await navigator.clipboard.writeText(link.href);if(n===revision)msg.textContent='Ссылка скопирована.'}
+     catch{field.focus();field.select();msg.textContent='Скопируйте выделенную ссылку вручную.'}
+    };
+    off.onclick=()=>{if(window.confirm('Отключить ссылку? Новые копии по ней получить не удастся. Уже полученные копии останутся у коллег.'))update('disable')};
+    body.append(field,copy,off,el('p','После изменения или переименования сценария создайте новую ссылку. Отключение ссылки не удаляет полученные копии.'));
+   }
+  }catch(e){if(n===revision){msg.textContent=e.message;const retry=el('button','Проверить ссылку');retry.onclick=()=>update('status');body.append(retry)}}
+ }
+ details.ontoggle=()=>{if(details.open)update('status');else{revision++;body.replaceChildren();msg.textContent=''}};
+ return details;
+}
+function inviteCode(){
+ const code=new URLSearchParams(g.location?.hash?.slice(1)||'').get('invite');
+ return code===null?null:/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(code)?code:'';
+}
+async function receive(box,code,active,finish){
+ if(!code){box.append(el('p','Ссылка неполная. Попросите коллегу прислать её целиком.'));return}
+ box.append(el('p','Открываем приглашение…'));
+ try{
+  const p=await invitation('preview',code);
+  if(!active())return;
+  const accept=el('button',p.mine?'Открыть мой сценарий':'Добавить в «Мои сценарии»');
+  accept.classList.add('mg-primary');
+  const message=el('p');message.setAttribute('role','status');
+  box.replaceChildren(el('h2',p.title),el('p',names[p.kind]+' · Задач в сценарии — '+p.count),
+   el('p',p.mine?'Это ваш сценарий. Ссылка для коллег активна.':'Вы получите личную копию с задачами и ответами. Если она уже есть, откроется ваша копия. Игру можно будет настроить и запустить отдельно.'),accept,message);
+  accept.onclick=async()=>{
+   accept.disabled=true;message.textContent='Открываем сценарий…';
+   try{
+    const r=await invitation('copy',code);
+    if(active())await finish(r.id,p.mine);
+   }catch(e){message.textContent=e.message;accept.disabled=false}
+  };
+ }catch(e){if(active())box.replaceChildren(el('p',e.message))}
+}
+function list(parent){const status=el('p'),auth=el('div'),items=el('div'),recent=el('details');status.setAttribute('role','status');recent.append(el('summary','Недавние запуски · ссылки ведущего'));const inbox=el('aside');inbox.className='mg-invite';inbox.hidden=true;parent.append(auth,status,items,recent);parent.insertBefore(inbox,status);let generation=0,pending={};try{pending=JSON.parse(localStorage.getItem('mg-pending-launch')||'{}')}catch(e){}const setPending=()=>{try{localStorage.setItem('mg-pending-launch',JSON.stringify(pending))}catch(e){}};
+async function reload(selected,mine){
+const current=++generation,code=inviteCode();inbox.hidden=code===null;inbox.replaceChildren();items.replaceChildren();recent.replaceChildren(el('summary','Недавние запуски · ссылки ведущего'));const session=await BankAuth.session();if(current!==generation)return;
+if(!session){if(code!==null)inbox.append(el('p','Войдите или зарегистрируйтесь, чтобы получить копию сценария. После входа откройте эту ссылку ещё раз, если приглашение не появилось.'));status.textContent='Войдите, чтобы открыть личные сценарии.';return}if(code!==null)receive(inbox,code,()=>current===generation&&code===inviteCode(),async(id,own)=>{
+ history.replaceState(null,'',location.pathname+location.search);await reload(id,own);
+});
+status.textContent='Загружаем сценарии…';const data=await rpc('list');if(current!==generation)return;status.textContent=data.length?'Выберите сценарий для подготовки или нового запуска.':'Пока нет сценариев. В интерфейсе ведущего сохраните игру кнопкой «Сохранить игру как сценарий».';if(selected){
+ let pos=data.findIndex(x=>x.id===selected);
+ if(pos<0){
+  for(const group of ['ng','mg']){
+   try{
+    const item=await BankAuth.rpc(group+'_templates',{op:'get',payload:{id:selected}},true);
+    if(current!==generation)return;
+    if(group==='ng')ngTemplates.add(selected);
+    data.unshift({...item,task_count:item.tasks.length});pos=0;break;
+   }catch{}
+  }
+ }
+ if(current!==generation)return;
+ if(pos>=0)data.unshift(...data.splice(pos,1));
+ status.textContent=pos<0?'Обновите список сценариев.':mine?'Ваш сценарий открыт.':'Копия в «Моих сценариях». Выберите настройки и нажмите «Создать новую игру».';
+}
+for(const t of data){const card=el('article'),s=t.settings,progress=t.task_status;card.append(el('h2',t.title),el('p',names[t.game_kind]+' · '+t.task_count+' позиций'+(s.names?' · '+s.names.length+' команд':'')+(s.minutes?' · '+s.minutes+' минут':'')+(s.rounds?' · '+s.rounds+' обойм, интервал '+s.interval+' мин':'')+(s.themes?' · поле '+s.themes+' × '+s.tasks:'')),el('p',progress?summary(progress):'Откройте просмотр, чтобы проверить заполненность задач.'));const incomplete=progress&&progress.ready<progress.total;if(incomplete)card.append(el('p','Черновик: есть пустые условия или отсутствуют ключи проверки. Заполните задачи перед стартом.'));card.append(el('p',s.online?'Ответы онлайн':'Ответы на бумаге'));const view=el('button','Посмотреть задачи');view.onclick=async()=>{view.disabled=true;try{await preview(t.id)}catch(e){status.textContent=e.message}finally{view.disabled=false}};const uid=session.user.id,waiting=localRuns(uid).data.find(x=>x.pending&&x.template_id===t.id),resuming=waiting||pending[t.id],readMinutes=resuming?null:duration(card,t),readNames=resuming?null:roster(card,t);
 if(readMinutes)card.append(el('p','Изменения действуют только для этой игры. При изменении параметров ссылка ведущего сохранится на этом устройстве.'));
 if(waiting)card.append(el('p','Продолжить перенос задач в уже созданную игру.'));
 const launch=el('button',waiting||pending[t.id]?'Повторить незавершённый запуск':incomplete?'Создать игру для заполнения задач':'Создать новую игру');launch.onclick=async()=>{launch.disabled=true;try{
@@ -109,8 +192,8 @@ if(waiting||values||minutes){
  const game=await launchRoster(t,values,uid,minutes);
  remember(game);location.href=url(game);return;
 }
-pending[t.id]||=crypto.randomUUID();setPending();const r=await rpc('launch',{id:t.id,request:pending[t.id]});delete pending[t.id];setPending();remember(r);location.href=url(r)}catch(e){status.textContent=e.message;launch.disabled=false;launch.textContent='Повторить запуск';if(localRuns(uid).data.some(x=>x.pending&&x.template_id===t.id))safe();if(readMinutes||readNames||waiting)window.alert(e.message)}};const rename=el('button','Переименовать');rename.onclick=()=>ReviewGrid.open({title:'Название сценария',fields:[{name:'title',label:'Название',value:t.title}],actions:[{label:'Сохранить',run:async v=>{await rpc('rename',{id:t.id,title:v.title});await reload()}}]});const remove=el('button','Удалить сценарий');remove.onclick=()=>TaskManager.confirmBox('Удалить сценарий «'+t.title+'»?',async()=>{await rpc('delete',{id:t.id});delete pending[t.id];setPending();await reload()});const more=el('details');more.className='mg-scenario-more';more.append(el('summary','Действия со сценарием'),rename,remove);card.className='mg-scenario-card';launch.classList.add('mg-primary');card.append(launch,view,more);items.append(card)}const runs=[...localRuns(session.user.id).data,...await rpc('recent')].sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)));if(current!==generation)return;for(const r of runs){const p=el('p'),a=el('a',names[r.game_kind]+' · '+new Date(r.created_at).toLocaleString('ru-RU'));a.href=url(r);p.append(a);if(r.game_id&&localRuns(session.user.id).data.some(x=>x.game_id===r.game_id))p.append(' · на этом устройстве');recent.append(p)}}
-const safe=()=>reload().catch(e=>status.textContent=e.message);BankAuth.mount(auth,{message:s=>status.textContent=s,onChange:safe});const refresh=el('button','Обновить список');refresh.onclick=safe;parent.insertBefore(refresh,items);safe();}
+pending[t.id]||=crypto.randomUUID();setPending();const r=await rpc('launch',{id:t.id,request:pending[t.id]});delete pending[t.id];setPending();remember(r);location.href=url(r)}catch(e){status.textContent=e.message;launch.disabled=false;launch.textContent='Повторить запуск';if(localRuns(uid).data.some(x=>x.pending&&x.template_id===t.id))safe();if(readMinutes||readNames||waiting)window.alert(e.message)}};const rename=el('button','Переименовать');rename.onclick=()=>ReviewGrid.open({title:'Название сценария',fields:[{name:'title',label:'Название',value:t.title}],actions:[{label:'Сохранить',run:async v=>{await rpc('rename',{id:t.id,title:v.title});await reload()}}]});const remove=el('button','Удалить сценарий');remove.onclick=()=>TaskManager.confirmBox('Удалить сценарий «'+t.title+'»?',async()=>{await rpc('delete',{id:t.id});delete pending[t.id];setPending();await reload()});const more=el('details');more.className='mg-scenario-more';more.append(el('summary','Действия со сценарием'),rename,remove);card.className='mg-scenario-card';launch.classList.add('mg-primary');card.append(launch,view,shareControls(t),more);items.append(card);if(t.id===selected){card.tabIndex=-1;card.focus()}}const runs=[...localRuns(session.user.id).data,...await rpc('recent')].sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)));if(current!==generation)return;for(const r of runs){const p=el('p'),a=el('a',names[r.game_kind]+' · '+new Date(r.created_at).toLocaleString('ru-RU'));a.href=url(r);p.append(a);if(r.game_id&&localRuns(session.user.id).data.some(x=>x.game_id===r.game_id))p.append(' · на этом устройстве');recent.append(p)}}
+const safe=()=>reload().catch(e=>status.textContent=e.message);g.addEventListener?.('hashchange',safe);BankAuth.mount(auth,{message:s=>status.textContent=s,onChange:safe});const refresh=el('button','Обновить список');refresh.onclick=safe;parent.insertBefore(refresh,items);safe();}
 
 g.SavedGames={mount,list,url,taskStatus,summary};
 })(window);
