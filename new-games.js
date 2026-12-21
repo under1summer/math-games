@@ -6,7 +6,7 @@ let S=null,busy=false,uploading=false,polling=false,selected=null,offset=0,histo
 const pendingKey='ng-attempt:'+game+':'+token;try{pending=JSON.parse(localStorage.getItem(pendingKey)||'null')}catch(e){}
 function message(s){$('message').textContent=s}const api=(op,payload={})=>BankAuth.rpc('ng_api',{op,game,token,payload});const safe=fn=>async()=>{try{await fn()}catch(e){message(e.message)}};
 function link(role,value){return location.origin+location.pathname+'?kind='+kind+'#'+new URLSearchParams({game,...(role?{[role]:value}:{})})}
-function taskLabel(t){if(tour)return tour.label(t);return kind==='domino'?t.meta.left+' | '+t.meta.right:kind==='xo'?t.meta.row+':'+t.meta.col:'Задача '+t.code}
+function taskLabel(t){if(tour)return tour.label(t);return kind==='domino'?t.meta.left+' | '+t.meta.right:'Задача '+t.code}
 function mine(){return S?.teams.find(t=>t.id===(S.me?.id||paperTeam))}function cell(team,code){return team?.cells.find(c=>c.code===code)}
 function running(){return S?.start&&!S.closed&&Date.parse(S.end)>Date.now()+offset}function tick(){if(!S)return;let secs=S.start?Math.max(0,Math.ceil((Date.parse(S.end)-Date.now()-offset)/1000)):S.minutes*60;$('clock').textContent=String(Math.floor(secs/60)).padStart(2,'0')+':'+String(secs%60).padStart(2,'0');$('phase').textContent=!S.start?'До старта':running()?'Игра идёт':'Игра завершена';if($('send'))$('send').disabled=busy||uploading||!!pending||!running()||!cell(mine(),selected)?.available}
 async function mutate(op,payload={}){if(busy)return;busy=true;try{S=await api(op,payload);offset=Date.parse(S.now)-Date.now();render();message('Сохранено.');return S}finally{busy=false;tick()}}
