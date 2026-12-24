@@ -32,7 +32,7 @@ function render(){
   const r=calculate(s);
   const debt=badge(r.debtLeft?'Останется: '+r.debtLeft:r.covered?'Покрыты бонусами':'Долгов нет',r.debtLeft?'bad':'good')+(r.debts?'<small>До бонусов: '+r.debts+'</small>':'');
   const oral=r.oral===null?badge('Ещё не внесено'):badge(r.oral?'Сдана':'Не сдана',r.oral?'good':'bad');
-  const written=r.required===0?badge('Зачтено','good'):badge('Осталось решить '+r.required+(r.required===1?' задачу':' задачи'));
+  const written=r.required===0?badge('Зачтено','good'):norm(s.name)==='ибрагимова луиза'?badge('Не сдана','bad'):badge('Осталось решить '+r.required+(r.required===1?' задачу':' задачи'));
   const cells=['<strong>'+esc(s.name)+'</strong>',debt,r.thresholds+'<small>Из порогов: '+Math.floor(r.thresholds/2)+' б.</small>',r.homework,esc(s.olympiadScore??'—')+' б.<small>'+(r.olympiad?'+1 бонус':'Без бонуса')+'</small>',badge(Math.floor(r.remaining/2),'bonus')+(r.remaining%2?'<small>+ 1 обычный порог</small>':''),oral,written,badge(r.passed?'Зачёт сдан':'Пока не сдан',r.passed?'good':'wait')];
   return '<tr>'+cells.map(v=>'<td>'+v+'</td>').join('')+'</tr>';
  }).join('');
