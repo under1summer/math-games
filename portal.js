@@ -10,7 +10,7 @@ async function entry(){
  const status=document.getElementById('portal-status'),form=document.getElementById('room-form'),code=document.getElementById('room-code'),join=document.getElementById('room-join');
  const tabs=[document.getElementById('player-tab'),document.getElementById('teacher-tab')],panes=[document.getElementById('player-pane'),document.getElementById('teacher-pane')];let timer,activeCode='',generation=0;
  function tab(i){tabs.forEach((t,j)=>{t.setAttribute('aria-selected',String(j===i));t.tabIndex=j===i?0:-1;panes[j].hidden=j!==i});status.textContent=''}
- tabs.forEach((t,i)=>{t.onclick=()=>tab(i);t.onkeydown=e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();const n=1-i;tab(n);tabs[n].focus()}}});
+ tabs.forEach((t,i)=>{t.onclick=()=>{tab(i);if(i===1)BankAuth.session().then(auth).catch(e=>status.textContent=e.message)};t.onkeydown=e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();const n=1-i;tab(n);tabs[n].focus()}}});
  const hash=new URLSearchParams(location.hash.slice(1));if(hash.has('host'))tab(1);
  function auth(s){document.getElementById('dashboard-link').hidden=!s;if(s&&tabs[1].getAttribute('aria-selected')==='true')location.assign('./dashboard.html')}
  BankAuth.mount(document.getElementById('teacher-auth'),{message:s=>status.textContent=s,onChange:auth});BankAuth.session().then(auth).catch(e=>status.textContent=e.message);

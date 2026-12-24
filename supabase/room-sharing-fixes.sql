@@ -26,3 +26,5 @@ src:=pg_get_functiondef(sig::regprocedure);
 src:=replace(src,'return(to_jsonb(tmpl)-''owner_id'')||','return(to_jsonb(tmpl)-''owner_id'')||jsonb_build_object(''settings'',public.mg_scenario_clean(tmpl.settings))||');
 src:=replace(src,'v_settings:=tmpl.settings;','v_settings:=public.mg_scenario_clean(tmpl.settings);');
 src:=replace(src,'tmpl.settings||jsonb_build_object','public.mg_scenario_clean(tmpl.settings)||jsonb_build_object');execute src;end loop;end $f$;
+
+create or replace function public.mg_room_created()returns trigger language plpgsql security definer set search_path=''as $f$begin perform public.mg_room_register(case when TG_ARGV[0]='ng'then to_jsonb(new)->>'kind'else TG_ARGV[0]end,new.id);return new;end $f$;

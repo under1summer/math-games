@@ -27,7 +27,7 @@ select id into rid from public.mg_rooms where game_kind=k and game_id=g;if found
 loop v_code:='';for i in 1..6 loop v_code:=v_code||substr(alphabet,1+floor(random()*length(alphabet))::int,1);end loop;
 begin insert into public.mg_rooms(game_kind,game_id,code,owner_id)values(k,g,v_code,auth.uid())returning id into rid;return rid;
 exception when unique_violation then select id into rid from public.mg_rooms where game_kind=k and game_id=g;if found then return rid;end if;end;end loop;end $f$;
-create function public.mg_room_created()returns trigger language plpgsql security definer set search_path=''as $f$begin perform public.mg_room_register(case when TG_ARGV[0]='ng'then new.kind else TG_ARGV[0]end,new.id);return new;end $f$;
+create function public.mg_room_created()returns trigger language plpgsql security definer set search_path=''as $f$begin perform public.mg_room_register(case when TG_ARGV[0]='ng'then to_jsonb(new)->>'kind' else TG_ARGV[0]end,new.id);return new;end $f$;
 create trigger mg_room_od after insert on public.od_games for each row execute function public.mg_room_created('od');
 create trigger mg_room_ab after insert on public.ab_games for each row execute function public.mg_room_created('ab');
 create trigger mg_room_ps after insert on public.ps_games for each row execute function public.mg_room_created('ps');
