@@ -40,8 +40,8 @@ declare n int:=jsonb_array_length(names);i int;team_table text;tid uuid;px int;p
 if n not between 1 and 32 or exists(select 1 from jsonb_array_elements_text(names)v where length(trim(v))not between 1 and 60)or(select count(distinct value)from jsonb_array_elements_text(names))<>n then raise exception 'Укажите 1–32 разных названия';end if;
 if(public.mg_room_engine(k,g)->>'started')::boolean then raise exception 'Состав игровых команд зафиксирован после старта';end if;
 case k when 'od'then perform public.od_api('configure',g,t,jsonb_build_object('names',names));
-when 'ab'then perform public.ab_api('configure',g,t,jsonb_build_object('names',names));
-when 'ps'then perform public.ps_api('configure',g,t,jsonb_build_object('names',names));
+when 'ab'then perform public.ab_api('configure',g,t,(select jsonb_build_object('names',names,'themes',x.themes,'tasks',x.tasks_per_theme,'minutes',x.minutes)from public.ab_games x where id=g));
+when 'ps'then perform public.ps_api('configure',g,t,(select jsonb_build_object('names',names,'rounds',x.rounds,'interval',x.interval_min)from public.ps_games x where id=g));
 when 'birzha'then select economy into e from public.bz_games where id=g;e:=e||jsonb_build_object('unique_max',least(coalesce((e->>'unique_max')::int,1),n-1),'rare_max',least(coalesce((e->>'rare_max')::int,n/2),n-1));
 perform public.bz_configure(g,jsonb_build_object('names',names,'economy',e));
 else
