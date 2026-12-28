@@ -78,3 +78,36 @@ if(select mode from public.mg_rooms where game_id=(launched->>'id')::uuid)<>'aut
 end $t$;
 select 'PASS: routing and individual admission for all game families, native start, retention, legacy OD links and scenario admission mode' tests;
 rollback;
+
+
+begin;
+do $t$
+declare k text;c jsonb;g uuid;h text;p jsonb;r jsonb;v int;code text;
+begin
+foreach k in array array['ab','ps','od','birzha','xo','iv']loop
+case k when 'ab'then c:=public.ab_api('create',null,'','{}');when 'ps'then c:=public.ps_api('create',null,'','{}');when 'od'then c:=public.od_api('create',null,'','{}');when 'birzha'then c:=public.mg_tasks('birzha',null,'','create');else c:=public.ng_api('create',null,'',jsonb_build_object('kind',k,'online',false));end case;
+g:=coalesce(c->>'id',c->>'game')::uuid;h:=coalesce(c->>'hostToken',c->>'host');if k='birzha'then perform public.bz_configure(g,'{"names":["A","B","C"],"count":12,"online":false}');end if;
+p:=jsonb_build_object('kind',k,'game',g,'host',h);perform public.mg_room_api('roster',p||'{"count":3}');r:=public.mg_room_api('mode',p||'{"mode":"individual"}');code:=r->>'code';
+for v in 1..4 loop r:=public.mg_room_api('join',jsonb_build_object('code',code,'ticket',lpad(to_hex(v),64,'0'),'name','Player '||v));if r->>'team_name'is null then raise exception 'individual admission failed: % player %',k,v;end if;end loop;
+r:=public.mg_room_api('host',p);if jsonb_array_length(r->'teams')<>4 then raise exception 'individual roster did not grow: %',k;end if;
+end loop;
+end $t$;
+select 'PASS: individual players automatically get separate native seats before start across every adapter' tests;
+rollback;
+
+
+begin;
+do $t$
+declare u uuid:=gen_random_uuid();v uuid:=gen_random_uuid();sid uuid:=gen_random_uuid();invite uuid:=gen_random_uuid();denied boolean;r jsonb;stamp timestamptz:=now();
+begin
+insert into auth.users(id,email)values(u,'legacy-owner-'||u||'@example.test'),(v,'legacy-viewer-'||v||'@example.test');
+insert into public.mg_game_templates(id,owner_id,title,game_kind,settings,tasks,updated_at)values(sid,u,'LEGACY TEST — rollback','ab','{"names":["Personal name"],"minutes":75}','[]',stamp);
+insert into public.mg_invites(code,mg,revision)values(invite,sid,stamp);
+perform set_config('request.jwt.claim.sub',v::text,true);denied:=false;begin perform public.mg_invite('copy',invite);exception when others then denied:=true;end;if not denied then raise exception 'legacy invitation bypassed private ACL';end if;
+perform set_config('request.jwt.claim.sub',u::text,true);perform public.mg_scenario_api('invite',jsonb_build_object('id',sid,'email','legacy-viewer-'||v||'@example.test','permission','view'));
+perform set_config('request.jwt.claim.sub',v::text,true);perform public.mg_invite('preview',invite);denied:=false;begin perform public.mg_invite('copy',invite);exception when others then denied:=true;end;if not denied then raise exception 'legacy invitation bypassed view-only';end if;
+perform set_config('request.jwt.claim.sub',u::text,true);perform public.mg_scenario_api('invite',jsonb_build_object('id',sid,'email','legacy-viewer-'||v||'@example.test','permission','launch'));
+perform set_config('request.jwt.claim.sub',v::text,true);r:=public.mg_invite('copy',invite);if(select original_author_id from public.mg_scenario_meta where id=(r->>'id')::uuid)<>u then raise exception 'legacy copy attribution';end if;
+end $t$;
+select 'PASS: legacy invitation URLs respect private/view/launch permissions and preserve original author on copies' tests;
+rollback;

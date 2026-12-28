@@ -1,5 +1,5 @@
 
-:root{--portal-milk:#fffaf4;--portal-ink:#35243e;--portal-pink:#ffa6c9;--portal-purple:#bba6f5;--portal-mint:#9ce5cc;--portal-yellow:#ffe080;--portal-blue:#a5d8ff;--portal-peach:#ffb38a}
+:root{--portal-milk:var(--milk);--portal-ink:var(--plum);--portal-pink:var(--strawberry);--portal-purple:var(--lavender);--portal-mint:var(--mint);--portal-yellow:var(--lemon);--portal-blue:var(--sky);--portal-peach:var(--peach)}
 body.mg-portal{background:var(--portal-milk);color:var(--portal-ink);margin:0;font:16px/1.5 system-ui,sans-serif}
 .mg-portal *,.room-panel *,.scenario-library *{box-sizing:border-box}
 .mg-entry{max-width:930px!important;padding:32px 24px!important;margin:auto!important;min-height:100svh;display:grid;align-content:center;grid-template-columns:1fr 1fr;gap:48px;align-items:center}

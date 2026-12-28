@@ -118,6 +118,14 @@ if not exists(select 1 from jsonb_array_elements(e->'teams')x where x->>'id'=tid
 insert into public.mg_room_attempts(room_id)values(rid);return jsonb_build_object('error','Команда или PIN указаны неверно');end if;
 elsif r.mode='individual'and not busy then
 select(x->>'id')::uuid into tid from jsonb_array_elements(e->'teams')x where not exists(select 1 from public.mg_room_members mm where mm.room_id=rid and mm.team_id=(x->>'id')::uuid and not mm.removed)limit 1;
+if tid is null and nullif(r.host_token,'')is not null and jsonb_array_length(e->'teams')<(case r.game_kind when 'od'then 6 when 'ps'then 16 when 'iv'then 12 else 32 end)then
+n:=jsonb_array_length(e->'teams');
+select coalesce(jsonb_agg(x->>'name'),'[]')||jsonb_build_array('Место '||(n+1)||' · '||substr(gen_random_uuid()::text,1,6))into name_list from jsonb_array_elements(e->'teams')x;
+begin
+perform public.mg_room_roster(r.game_kind,r.game_id,name_list,r.host_token);e:=public.mg_room_engine(r.game_kind,r.game_id);
+select(x->>'id')::uuid into tid from jsonb_array_elements(e->'teams')x where not exists(select 1 from public.mg_room_members mm where mm.room_id=rid and mm.team_id=(x->>'id')::uuid and not mm.removed)limit 1;
+exception when others then tid:=null;end;
+end if;
 if tid is not null then perform public.mg_room_rename(r.game_kind,r.game_id,tid,v_name);end if;
 end if;
 insert into public.mg_room_members(room_id,ticket_hash,name,team_id,admitted)values(rid,sha256(convert_to(ticket,'UTF8')),v_name,tid,not busy and r.mode<>'auto'and tid is not null);
@@ -125,8 +133,8 @@ return public.mg_room_state(rid,ticket);end if;
 host:=public.mg_image_host(r.game_kind,r.game_id,coalesce(p->>'host',''))or(r.owner_id=auth.uid()and r.host_token is not null);
 if not coalesce(host,false)then raise exception 'Нужна ссылка ведущего или вход в кабинет владельца';end if;
 select *into r from public.mg_rooms where id=rid for update;
-if auth.uid()is not null and(r.owner_id is null or r.owner_id=auth.uid())and nullif(p->>'host','')is not null then
-update public.mg_rooms set owner_id=auth.uid(),host_token=p->>'host'where id=rid;end if;
+if public.mg_image_host(r.game_kind,r.game_id,coalesce(p->>'host',''))then
+update public.mg_rooms set owner_id=case when owner_id is null then auth.uid()else owner_id end,host_token=p->>'host'where id=rid;end if;
 if op='mode'then
 if started or r.released or exists(select 1 from public.mg_room_members where room_id=rid and not removed)then raise exception 'Режим подключения выбирается до приёма участников';end if;
 if coalesce(p->>'mode','')not in('individual','ready','auto')then raise exception 'Выберите режим подключения';end if;
