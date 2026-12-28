@@ -30,7 +30,7 @@ async function entry(){
  async function lookup(resume=true){
   clearTimeout(timer);const version=++generation;status.textContent='Подключаемся…';activeCode=code.value.trim().toUpperCase();
   try{
-   const d=await room('lookup',{code:activeCode});if(version!==generation)return;status.textContent='';form.hidden=true;join.replaceChildren(el('h2',d.title||'Математическая игра'));
+   const d=await room('lookup',{code:activeCode});if(version!==generation)return;history.replaceState(null,'','#room='+activeCode);status.textContent='';form.hidden=true;join.replaceChildren(el('h2',d.title||'Математическая игра'));
    const existing=saved(activeCode);if(resume&&existing){try{const state=await room('resume',{code:activeCode,ticket:existing});if(!state.removed){wait(state,existing,version);return}}catch(e){/* A fresh join remains possible when a saved connection expired. */}}
    if(d.finished){join.append(el('p','Игра уже завершена. Используйте сохранённую индивидуальную ссылку.'));return}
    const f=el('form'),label=el('label','Как вас зовут?'),name=el('input',null,{required:'',maxlength:'60',autocomplete:'nickname','aria-label':'Ваше имя'});label.append(name);f.append(label);let team,pin;
