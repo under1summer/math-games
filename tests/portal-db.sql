@@ -48,3 +48,33 @@ if has_function_privilege('anon','public.mg_room_state(uuid,text)','execute')or 
 end $test$;
 select 'PASS: code, PIN, token isolation, reconnect, legacy links, late admission, balanced lobby, removal, private/view/launch/edit/public ACL, revocation, independent copy and filters' tests;
 rollback;
+
+
+begin;
+do $t$
+declare k text;c jsonb;r jsonb;g uuid;h text;p jsonb;code text;tokens jsonb;tokens2 jsonb;u uuid:=gen_random_uuid();scenario uuid;launched jsonb;
+begin
+foreach k in array array['p52','xo','maze','bonus','domino','five','soup','spectrum','iv']loop
+c:=public.ng_api('create',null,'',jsonb_build_object('kind',k,'online',false,'title','ROOM TEST — rollback'));g:=(c->>'id')::uuid;h:=c->>'hostToken';p:=jsonb_build_object('kind',k,'game',g,'host',h);
+r:=public.mg_room_api('roster',p||'{"count":3}');if r->>'kind'<>k or jsonb_array_length(r->'teams')<>3 then raise exception 'routing or roster: %',k;end if;
+r:=public.mg_room_api('mode',p||'{"mode":"individual"}');code:=r->>'code';
+perform public.mg_room_api('join',jsonb_build_object('code',code,'ticket',repeat('a',64),'name','Solo A'));perform public.mg_room_api('join',jsonb_build_object('code',code,'ticket',repeat('b',64),'name','Solo B'));r:=public.mg_room_api('host',p);
+if r->'members'->0->>'team'=r->'members'->1->>'team'then raise exception 'duplicate individual slot: %',k;end if;
+perform public.ng_api('start',g,h);r:=public.mg_room_api('resume',jsonb_build_object('code',code,'ticket',repeat('a',64)));if r->'access'->>'team'is null then raise exception 'native start routing: %',k;end if;
+perform public.ng_remove(g,true);if exists(select 1 from public.mg_rooms where game_id=g)then raise exception 'retention: %',k;end if;
+end loop;
+foreach k in array array['od','ps','birzha']loop
+if k='od'then c:=public.od_api('create',null,'','{}');g:=(c->>'game')::uuid;h:=c->>'host';
+elsif k='ps'then c:=public.ps_api('create',null,'','{}');g:=(c->>'id')::uuid;h:=c->>'hostToken';
+else c:=public.mg_tasks('birzha',null,'','create');g:=(c->>'id')::uuid;h:=c->>'hostToken';perform public.bz_configure(g,'{"names":["A","B","C"],"count":12,"minutes":90,"online":false}');end if;
+p:=jsonb_build_object('kind',k,'game',g,'host',h);r:=public.mg_room_api('roster',p||'{"count":3}');if jsonb_array_length(r->'teams')<>3 then raise exception 'native roster: %',k;end if;
+if k='od'then select jsonb_agg(token order by id)into tokens from public.od_teams where game_id=g;perform public.mg_room_api('roster',p||'{"count":3}');select jsonb_agg(token order by id)into tokens2 from public.od_teams where game_id=g;if tokens<>tokens2 then raise exception 'legacy OD link invalidation';end if;end if;
+perform public.mg_remove(k,g,true);if exists(select 1 from public.mg_rooms where game_id=g)then raise exception 'native retention: %',k;end if;
+end loop;
+insert into auth.users(id,email)values(u,'mode-test-'||u||'@example.test');perform set_config('request.jwt.claim.sub',u::text,true);
+c:=public.ab_api('create',null,'','{}');g:=(c->>'id')::uuid;h:=c->>'hostToken';p:=jsonb_build_object('kind','ab','game',g,'host',h);perform public.mg_room_api('mode',p||'{"mode":"auto"}');
+r:=public.mg_templates('save',jsonb_build_object('kind','ab','game',g,'token',h,'title','MODE TEST — rollback'));scenario:=(r->>'id')::uuid;launched:=public.mg_templates('launch',jsonb_build_object('id',scenario,'request',gen_random_uuid()));
+if(select mode from public.mg_rooms where game_id=(launched->>'id')::uuid)<>'auto'then raise exception 'scenario lost join mode';end if;
+end $t$;
+select 'PASS: routing and individual admission for all game families, native start, retention, legacy OD links and scenario admission mode' tests;
+rollback;

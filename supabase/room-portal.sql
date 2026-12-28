@@ -98,6 +98,10 @@ e:=public.mg_room_engine(r.game_kind,r.game_id);started:=(e->>'started')::boolea
 if op='lookup'then return jsonb_build_object('code',r.code,'kind',r.game_kind,'title',e->>'title','mode',r.mode,'started',started,'finished',e->'finished','teams',(select jsonb_agg(x-'token'-'game_id')from jsonb_array_elements(e->'teams')x));end if;
 if op='resume'then return public.mg_room_state(rid,ticket);end if;
 perform public.mg_room_lock(r.game_kind,r.game_id);select *into r from public.mg_rooms where id=rid for update;e:=public.mg_room_engine(r.game_kind,r.game_id);started:=(e->>'started')::boolean;
+
+update public.mg_room_members mm set team_id=null,admitted=false where mm.room_id=rid and mm.team_id is not null and not exists(select 1 from jsonb_array_elements(e->'teams')x where x->>'id'=mm.team_id::text);
+delete from public.mg_room_pins pp where pp.room_id=rid and not exists(select 1 from jsonb_array_elements(e->'teams')x where x->>'id'=pp.team_id::text);
+
 if op='join'then
 if ticket!~'^[0-9a-f]{64}$'then raise exception 'Некорректный ключ переподключения';end if;
 select *into m from public.mg_room_members where room_id=rid and ticket_hash=sha256(convert_to(ticket,'UTF8'));
@@ -110,7 +114,7 @@ busy:=started or r.released;
 if r.mode='ready'then
 if(select count(*)from public.mg_room_attempts where room_id=rid and created_at>now()-interval '10 minutes')>=30 then return jsonb_build_object('error','Слишком много неверных PIN. Попросите ведущего обновить PIN');end if;
 tid:=(p->>'team')::uuid;
-if not exists(select 1 from public.mg_room_pins x where room_id=rid and team_id=tid and x.pin_hash=extensions.crypt(coalesce(p->>'pin',''),x.pin_hash))then
+if not exists(select 1 from jsonb_array_elements(e->'teams')x where x->>'id'=tid::text)or not exists(select 1 from public.mg_room_pins x where room_id=rid and team_id=tid and x.pin_hash=extensions.crypt(coalesce(p->>'pin',''),x.pin_hash))then
 insert into public.mg_room_attempts(room_id)values(rid);return jsonb_build_object('error','Команда или PIN указаны неверно');end if;
 elsif r.mode='individual'and not busy then
 select(x->>'id')::uuid into tid from jsonb_array_elements(e->'teams')x where not exists(select 1 from public.mg_room_members mm where mm.room_id=rid and mm.team_id=(x->>'id')::uuid and not mm.removed)limit 1;
